@@ -5,20 +5,32 @@ import os
 import requests
 import json
 import time
+
 from google import genai
 from pydantic import BaseModel
-
 from dotenv import load_dotenv
-from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 
+from urllib.parse import (
+    urlparse,
+    parse_qs,
+    urlencode,
+    urlunparse
+)
+
+
+# Load environment variables
 load_dotenv()
 
+
+# Initialize FastAPI
 app = FastAPI(
     title="OpportunityRadar API",
     description="Backend API for discovering student opportunities",
     version="1.0.0"
 )
 
+
+# CORS Configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -28,7 +40,10 @@ app.add_middleware(
 )
 
 
-# Clean and validate URLs
+# ==========================================
+# URL CLEANING FUNCTION
+# ==========================================
+
 def clean_url(url):
 
     if not url:
@@ -50,7 +65,7 @@ def clean_url(url):
                 url = actual_url
                 parsed = urlparse(url)
 
-        # Only allow HTTP and HTTPS links
+        # Allow only HTTP and HTTPS
         if parsed.scheme not in ["http", "https"]:
             return None
 
@@ -73,7 +88,10 @@ def clean_url(url):
         for param in tracking_params:
             query_params.pop(param, None)
 
-        clean_query = urlencode(query_params, doseq=True)
+        clean_query = urlencode(
+            query_params,
+            doseq=True
+        )
 
         cleaned = urlunparse((
             parsed.scheme,
@@ -90,7 +108,10 @@ def clean_url(url):
         return None
 
 
-# Generate duplicate-checking key
+# ==========================================
+# DUPLICATE CHECKING FUNCTION
+# ==========================================
+
 def get_unique_key(url):
 
     parsed = urlparse(url)
@@ -101,10 +122,20 @@ def get_unique_key(url):
 
     return domain + path + "?" + query
 
+
+# ==========================================
+# OPPORTUNITY ANALYSIS MODEL
+# ==========================================
+
 class OpportunityAnalysisRequest(BaseModel):
+
     title: str
     description: str
 
+
+# ==========================================
+# GEMINI AI ANALYSIS API
+# ==========================================
 
 @app.post("/api/opportunities/analyze")
 def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
@@ -118,6 +149,7 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
         }
 
     try:
+
         client = genai.Client(api_key=api_key)
 
         prompt = f"""
@@ -127,6 +159,7 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
         Description: {opportunity.description}
 
         Extract the following information:
+
         1. Required skills
         2. Eligibility criteria
         3. Application deadline
@@ -135,6 +168,7 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
         If information is missing, write "Not specified".
 
         Return only valid JSON in this format:
+
         {{
             "required_skills": ["skill1", "skill2"],
             "eligibility": "eligibility details",
@@ -145,22 +179,37 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
 
         response = None
 
-for attempt in range(3):
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=prompt,
-            config={
-                "response_mime_type": "application/json"
-            }
-        )
-        break
+        # Retry mechanism
+        for attempt in range(3):
 
-    except Exception as error:
-        if "503" in str(error) and attempt < 2:
-            time.sleep(3)
-        else:
-            raise error
+            try:
+
+                response = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=prompt,
+                    config={
+                        "response_mime_type": "application/json"
+                    }
+                )
+
+                break
+
+            except Exception as error:
+
+                if "503" in str(error) and attempt < 2:
+
+                    time.sleep(3)
+
+                else:
+
+                    raise error
+
+        if response is None or not response.text:
+
+            return {
+                "success": False,
+                "error": "Gemini returned an empty response"
+            }
 
         result = json.loads(response.text)
 
@@ -170,26 +219,43 @@ for attempt in range(3):
         }
 
     except Exception as error:
+
         return {
             "success": False,
             "error": "Gemini analysis failed",
             "details": str(error)
         }
+
+
+# ==========================================
+# HOME API
+# ==========================================
+
 @app.get("/")
 def home():
+
     return {
         "message": "Welcome to OpportunityRadar API!",
         "status": "Backend is running"
     }
 
 
+# ==========================================
+# HEALTH CHECK API
+# ==========================================
+
 @app.get("/api/health")
 def health_check():
+
     return {
         "status": "healthy",
         "project": "OpportunityRadar"
     }
 
+
+# ==========================================
+# LIVE OPPORTUNITY SEARCH API
+# ==========================================
 
 @app.get("/api/opportunities/search")
 def search_opportunities(
@@ -199,6 +265,7 @@ def search_opportunities(
     api_key = os.getenv("SCRAPINGDOG_API_KEY")
 
     if not api_key:
+
         return {
             "success": False,
             "error": "Scrapingdog API key not found"
@@ -224,6 +291,7 @@ def search_opportunities(
         )
 
         if response.status_code != 200:
+
             return {
                 "success": False,
                 "error": "Scrapingdog request failed",
@@ -235,11 +303,15 @@ def search_opportunities(
         opportunities = []
         seen_urls = set()
 
-        total_received = len(data.get("organic_results", []))
+        total_received = len(
+            data.get("organic_results", [])
+        )
 
         for item in data.get("organic_results", []):
 
-            title = (item.get("title") or "").strip()
+            title = (
+                item.get("title") or ""
+            ).strip()
 
             description = (
                 item.get("snippet") or ""
@@ -273,7 +345,9 @@ def search_opportunities(
             "query": query,
             "total_received": total_received,
             "total": len(opportunities),
-            "duplicates_removed": total_received - len(opportunities),
+            "duplicates_removed": (
+                total_received - len(opportunities)
+            ),
             "opportunities": opportunities
         }
 
