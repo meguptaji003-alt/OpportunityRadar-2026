@@ -5,6 +5,7 @@ import {
   MapPin,
   CalendarDays,
   Trash2,
+  ExternalLink,
 } from "lucide-react";
 
 function Saved() {
@@ -29,9 +30,22 @@ function Saved() {
     );
   };
 
+  const getValidLink = (link) => {
+    if (!link || typeof link !== "string") return null;
+
+    try {
+      const url = new URL(link);
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        return url.href;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   return (
     <main className="p-8 text-white">
-
       <div className="mb-8">
         <p className="text-violet-400 text-sm font-semibold mb-2">
           YOUR COLLECTION
@@ -70,68 +84,106 @@ function Saved() {
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-          {saved.map((item) => (
-            <div
-              key={item.id}
-              className="bg-[#151622] border border-white/10 rounded-2xl p-6"
-            >
-              <div className="flex justify-between items-start mb-5">
-                <div className="flex gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-violet-500/15 flex items-center justify-center text-violet-400">
-                    <BriefcaseBusiness size={23} />
+          {saved.map((item) => {
+            const opportunityLink = getValidLink(item.link);
+
+            return (
+              <div
+                key={item.id}
+                className="bg-[#151622] border border-white/10 rounded-2xl p-6 hover:border-violet-500/40 transition"
+              >
+                <div className="flex justify-between items-start mb-5">
+                  <div className="flex gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-violet-500/15 flex items-center justify-center text-violet-400">
+                      <BriefcaseBusiness size={23} />
+                    </div>
+
+                    <div>
+                      {opportunityLink ? (
+                        <a
+                          href={opportunityLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-lg hover:text-violet-400 transition"
+                        >
+                          {item.title}
+                          <ExternalLink
+                            size={14}
+                            className="inline ml-2"
+                          />
+                        </a>
+                      ) : (
+                        <h3 className="font-semibold text-lg">
+                          {item.title}
+                        </h3>
+                      )}
+
+                      <p className="text-gray-400 text-sm mt-1">
+                        {item.company || "Company not specified"}
+                      </p>
+                    </div>
                   </div>
 
-                  <div>
-                    <h3 className="font-semibold text-lg">
-                      {item.title}
-                    </h3>
-
-                    <p className="text-gray-400 text-sm mt-1">
-                      {item.company}
-                    </p>
-                  </div>
+                  <button
+                    onClick={() => removeSaved(item.id)}
+                    title="Remove bookmark"
+                    className="p-2 rounded-lg text-red-400 hover:bg-red-500/10"
+                  >
+                    <Trash2 size={20} />
+                  </button>
                 </div>
 
-                <button
-                  onClick={() => removeSaved(item.id)}
-                  title="Remove bookmark"
-                  className="p-2 rounded-lg text-red-400 hover:bg-red-500/10"
-                >
-                  <Trash2 size={20} />
-                </button>
-              </div>
+                <div className="flex flex-wrap gap-2 mb-5">
+                  {item.category && (
+                    <span className="text-xs bg-violet-500/10 text-violet-400 px-3 py-1.5 rounded-lg">
+                      {item.category}
+                    </span>
+                  )}
 
-              <div className="flex flex-wrap gap-2 mb-5">
-                <span className="text-xs bg-violet-500/10 text-violet-400 px-3 py-1.5 rounded-lg">
-                  {item.category}
-                </span>
+                  {(Array.isArray(item.skills) ? item.skills : []).map(
+                    (skill, index) => (
+                      <span
+                        key={index}
+                        className="text-xs bg-white/5 text-gray-400 px-3 py-1.5 rounded-lg"
+                      >
+                        {skill}
+                      </span>
+                    )
+                  )}
+                </div>
 
-                {item.skills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="text-xs bg-white/5 text-gray-400 px-3 py-1.5 rounded-lg"
-                  >
-                    {skill}
+                <div className="flex flex-wrap justify-between gap-3 text-sm text-gray-400 border-t border-white/10 pt-4">
+                  <span className="flex items-center gap-2">
+                    <MapPin size={16} />
+                    {item.location || "Location not specified"}
                   </span>
-                ))}
-              </div>
 
-              <div className="flex justify-between text-sm text-gray-400 border-t border-white/10 pt-4">
-                <span className="flex items-center gap-2">
-                  <MapPin size={16} />
-                  {item.location}
-                </span>
+                  <span className="flex items-center gap-2">
+                    <CalendarDays size={16} />
+                    {item.deadline || "Deadline not specified"}
+                  </span>
+                </div>
 
-                <span className="flex items-center gap-2">
-                  <CalendarDays size={16} />
-                  {item.deadline}
-                </span>
+                {opportunityLink ? (
+                  <a
+                    href={opportunityLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-5 w-full flex justify-center items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white py-3 rounded-xl font-medium transition"
+                  >
+                    View Opportunity
+                    <ExternalLink size={16} />
+                  </a>
+                ) : (
+                  <p className="mt-4 text-xs text-gray-500">
+                    Original opportunity link is unavailable.
+                  </p>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
-
     </main>
   );
 }
