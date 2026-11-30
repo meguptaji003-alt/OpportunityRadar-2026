@@ -135,11 +135,11 @@ function Explore() {
 
   // Initial API call
   useEffect(() => {
-    fetchOpportunities(
-      getCategoryQuery("Internship"),
-      "Internship"
-    );
-  }, []);
+  fetchOpportunities(
+    getCategoryQuery("All"),
+    "All"
+  );
+}, []);
 
   // Search button
   const handleSearch = (e) => {

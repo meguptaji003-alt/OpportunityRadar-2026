@@ -17,20 +17,25 @@ from urllib.parse import (
     urlunparse
 )
 
-
 # Load environment variables
 load_dotenv()
 
 
-# Initialize FastAPI
+# ==========================================
+# INITIALIZE FASTAPI
+# ==========================================
+
 app = FastAPI(
     title="OpportunityRadar API",
     description="Backend API for discovering student opportunities",
-    version="1.0.0"
+    version="1.3.0"
 )
 
 
-# CORS Configuration
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -52,8 +57,8 @@ def clean_url(url):
     try:
         parsed = urlparse(url)
 
-        # Handle Google redirect URLs
         if parsed.hostname and "google." in parsed.hostname:
+
             params = parse_qs(parsed.query)
 
             actual_url = (
@@ -65,14 +70,12 @@ def clean_url(url):
                 url = actual_url
                 parsed = urlparse(url)
 
-        # Allow only HTTP and HTTPS
         if parsed.scheme not in ["http", "https"]:
             return None
 
         if not parsed.hostname:
             return None
 
-        # Remove tracking parameters
         query_params = parse_qs(parsed.query)
 
         tracking_params = [
@@ -88,10 +91,7 @@ def clean_url(url):
         for param in tracking_params:
             query_params.pop(param, None)
 
-        clean_query = urlencode(
-            query_params,
-            doseq=True
-        )
+        clean_query = urlencode(query_params, doseq=True)
 
         cleaned = urlunparse((
             parsed.scheme,
@@ -158,8 +158,7 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
         Title: {opportunity.title}
         Description: {opportunity.description}
 
-        Extract the following information:
-
+        Extract:
         1. Required skills
         2. Eligibility criteria
         3. Application deadline
@@ -167,7 +166,7 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
 
         If information is missing, write "Not specified".
 
-        Return only valid JSON in this format:
+        Return only valid JSON:
 
         {{
             "required_skills": ["skill1", "skill2"],
@@ -179,7 +178,6 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
 
         response = None
 
-        # Retry mechanism
         for attempt in range(3):
 
             try:
@@ -197,11 +195,8 @@ def analyze_opportunity(opportunity: OpportunityAnalysisRequest):
             except Exception as error:
 
                 if "503" in str(error) and attempt < 2:
-
                     time.sleep(3)
-
                 else:
-
                     raise error
 
         if response is None or not response.text:
@@ -254,7 +249,8 @@ def health_check():
 
 
 # ==========================================
-# LIVE OPPORTUNITY SEARCH API
+# GOOGLE SEARCH API
+# SCRAPINGDOG INTEGRATION 1
 # ==========================================
 
 @app.get("/api/opportunities/search")
@@ -265,7 +261,6 @@ def search_opportunities(
     api_key = os.getenv("SCRAPINGDOG_API_KEY")
 
     if not api_key:
-
         return {
             "success": False,
             "error": "Scrapingdog API key not found"
@@ -284,14 +279,9 @@ def search_opportunities(
 
     try:
 
-        response = requests.get(
-            url,
-            params=params,
-            timeout=60
-        )
+        response = requests.get(url, params=params, timeout=60)
 
         if response.status_code != 200:
-
             return {
                 "success": False,
                 "error": "Scrapingdog request failed",
@@ -303,29 +293,18 @@ def search_opportunities(
         opportunities = []
         seen_urls = set()
 
-        total_received = len(
-            data.get("organic_results", [])
-        )
+        total_received = len(data.get("organic_results", []))
 
         for item in data.get("organic_results", []):
 
-            title = (
-                item.get("title") or ""
-            ).strip()
+            title = (item.get("title") or "").strip()
+            description = (item.get("snippet") or "").strip()
 
-            description = (
-                item.get("snippet") or ""
-            ).strip()
+            cleaned_link = clean_url(item.get("link"))
 
-            original_link = item.get("link")
-
-            cleaned_link = clean_url(original_link)
-
-            # Remove invalid results
             if not title or not cleaned_link:
                 continue
 
-            # Remove duplicate opportunities
             unique_key = get_unique_key(cleaned_link)
 
             if unique_key in seen_urls:
@@ -345,9 +324,7 @@ def search_opportunities(
             "query": query,
             "total_received": total_received,
             "total": len(opportunities),
-            "duplicates_removed": (
-                total_received - len(opportunities)
-            ),
+            "duplicates_removed": total_received - len(opportunities),
             "opportunities": opportunities
         }
 
@@ -364,4 +341,448 @@ def search_opportunities(
         return {
             "success": False,
             "error": "Invalid response received from Scrapingdog"
+        }
+
+
+# ==========================================
+# GOOGLE JOBS API
+# SCRAPINGDOG INTEGRATION 2
+# ==========================================
+
+@app.get("/api/opportunities/jobs")
+def search_jobs(
+    query: str = "software development internships for students in India"
+):
+
+    api_key = os.getenv("SCRAPINGDOG_API_KEY")
+
+    if not api_key:
+        return {
+            "success": False,
+            "error": "Scrapingdog API key not found"
+        }
+
+    url = "https://api.scrapingdog.com/google_jobs"
+
+    params = {
+        "api_key": api_key,
+        "query": query,
+        "country": "in",
+        "domain": "google.co.in",
+        "language": "en"
+    }
+
+    try:
+
+        response = requests.get(url, params=params, timeout=60)
+
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "error": "Google Jobs API request failed",
+                "status_code": response.status_code
+            }
+
+        data = response.json()
+
+        raw_jobs = data.get("jobs_results", [])
+
+        jobs = []
+        seen_jobs = set()
+
+        for item in raw_jobs:
+
+            title = (item.get("title") or "").strip()
+            company = (item.get("company_name") or "").strip()
+            location = (item.get("location") or "").strip()
+            description = (item.get("description") or "").strip()
+
+            job_id = item.get("job_id")
+
+            apply_options = []
+
+            for option in item.get("apply_options", []):
+
+                cleaned_link = clean_url(option.get("link"))
+
+                if cleaned_link:
+                    apply_options.append({
+                        "title": option.get("title"),
+                        "link": cleaned_link
+                    })
+
+            unique_key = (
+                str(job_id)
+                if job_id
+                else f"{title.lower()}|{company.lower()}|{location.lower()}"
+            )
+
+            if unique_key in seen_jobs:
+                continue
+
+            seen_jobs.add(unique_key)
+
+            jobs.append({
+                "title": title,
+                "company": company,
+                "location": location,
+                "description": description,
+                "via": item.get("via"),
+                "job_id": job_id,
+                "apply_options": apply_options,
+                "share_link": item.get("share_link"),
+                "job_highlights": item.get("job_highlights", []),
+                "extensions": item.get(
+                    "detected_extensions",
+                    item.get("extensions", [])
+                ),
+                "source": "Google Jobs via Scrapingdog"
+            })
+
+        return {
+            "success": True,
+            "query": query,
+            "total_received": len(raw_jobs),
+            "total": len(jobs),
+            "duplicates_removed": len(raw_jobs) - len(jobs),
+            "jobs": jobs
+        }
+
+    except requests.RequestException as error:
+
+        return {
+            "success": False,
+            "error": "Could not connect to Google Jobs API",
+            "details": str(error)
+        }
+
+    except ValueError:
+
+        return {
+            "success": False,
+            "error": "Invalid JSON response received from Google Jobs API"
+        }
+
+    except Exception as error:
+
+        return {
+            "success": False,
+            "error": "Google Jobs processing failed",
+            "details": str(error)
+        }
+
+
+# ==========================================
+# GOOGLE NEWS API
+# SCRAPINGDOG INTEGRATION 3
+# ==========================================
+
+@app.get("/api/opportunities/news")
+def search_news(
+    query: str = "internships hackathons scholarships for students India"
+):
+
+    api_key = os.getenv("SCRAPINGDOG_API_KEY")
+
+    if not api_key:
+        return {
+            "success": False,
+            "error": "Scrapingdog API key not found"
+        }
+
+    url = "https://api.scrapingdog.com/google_news"
+
+    params = {
+        "api_key": api_key,
+        "query": query,
+        "results": 10,
+        "country": "in",
+        "domain": "google.co.in",
+        "language": "en"
+    }
+
+    try:
+
+        response = requests.get(url, params=params, timeout=60)
+
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "error": "Google News API request failed",
+                "status_code": response.status_code
+            }
+
+        data = response.json()
+
+        raw_news = data.get("news_results", [])
+
+        news = []
+
+        for item in raw_news:
+
+            article_url = clean_url(item.get("url"))
+
+            if not article_url:
+                continue
+
+            news.append({
+                "title": item.get("title", ""),
+                "description": item.get("snippet", ""),
+                "source": item.get("source", ""),
+                "date": item.get("lastUpdated", ""),
+                "link": article_url,
+                "favicon": item.get("favicon", "")
+            })
+
+        return {
+            "success": True,
+            "query": query,
+            "total_received": len(raw_news),
+            "total": len(news),
+            "news": news
+        }
+
+    except requests.RequestException as error:
+
+        return {
+            "success": False,
+            "error": "Could not connect to Google News API",
+            "details": str(error)
+        }
+
+    except ValueError:
+
+        return {
+            "success": False,
+            "error": "Invalid JSON response received from Google News API"
+        }
+
+    except Exception as error:
+
+        return {
+            "success": False,
+            "error": "Google News processing failed",
+            "details": str(error)
+        }
+
+
+# ==========================================
+# LINKEDIN JOBS API
+# SCRAPINGDOG INTEGRATION 4
+# ==========================================
+
+@app.get("/api/opportunities/linkedin")
+def search_linkedin_jobs(
+    field: str = "software developer intern",
+    location: str = "India",
+    page: int = 1,
+    sort_by: str = "week",
+    exp_level: str = "internship"
+):
+
+    api_key = os.getenv("SCRAPINGDOG_API_KEY")
+
+    if not api_key:
+        return {
+            "success": False,
+            "error": "Scrapingdog API key not found"
+        }
+
+    url = "https://api.scrapingdog.com/jobs"
+
+    params = {
+        "api_key": api_key,
+        "field": field,
+        "location": location,
+        "page": page,
+        "sort_by": sort_by,
+        "exp_level": exp_level
+    }
+
+    try:
+
+        response = requests.get(
+            url,
+            params=params,
+            timeout=60
+        )
+
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "error": "LinkedIn Jobs API request failed",
+                "status_code": response.status_code
+            }
+
+        data = response.json()
+
+        return {
+            "success": True,
+            "query": field,
+            "location": location,
+            "total": len(data) if isinstance(data, list) else None,
+            "jobs": data
+        }
+
+    except requests.RequestException as error:
+
+        return {
+            "success": False,
+            "error": "Could not connect to LinkedIn Jobs API",
+            "details": str(error)
+        }
+
+    except ValueError:
+
+        return {
+            "success": False,
+            "error": "Invalid JSON response received"
+        }
+
+    except Exception as error:
+
+        return {
+            "success": False,
+            "error": "LinkedIn Jobs processing failed",
+            "details": str(error)
+        }
+
+
+# ==========================================
+# GOOGLE SCHOLAR API
+# SCRAPINGDOG INTEGRATION 5
+# ==========================================
+
+@app.get("/api/opportunities/scholar")
+def search_scholar(
+    query: str = "artificial intelligence machine learning research",
+    page: int = 0,
+    results: int = 10,
+    year_from: int = 2020,
+    year_to: int = 2026
+):
+
+    api_key = os.getenv("SCRAPINGDOG_API_KEY")
+
+    if not api_key:
+        return {
+            "success": False,
+            "error": "Scrapingdog API key not found"
+        }
+
+    url = "https://api.scrapingdog.com/google_scholar"
+
+    params = {
+        "api_key": api_key,
+        "query": query,
+        "language": "en",
+        "page": page,
+        "results": results,
+        "as_ylo": year_from,
+        "as_yhi": year_to
+    }
+
+    try:
+
+        response = requests.get(
+            url,
+            params=params,
+            timeout=60
+        )
+
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "error": "Google Scholar API request failed",
+                "status_code": response.status_code
+            }
+
+        data = response.json()
+
+        raw_papers = data.get("scholar_results", [])
+
+        papers = []
+
+        for item in raw_papers:
+
+            paper_url = clean_url(item.get("title_link"))
+
+            citation_data = item.get("inline_links", {}).get(
+                "cited_by", {}
+            )
+
+            papers.append({
+
+                "title": item.get("title", ""),
+
+                "link": paper_url,
+
+                "description": item.get("snippet", ""),
+
+                "authors": item.get("authors", []),
+
+                "publication_info": item.get("displayed_link", ""),
+
+                "paper_id": item.get("id"),
+
+                "citations": citation_data.get(
+                    "total", "Not available"
+                ),
+
+                "resources": item.get("resources", []),
+
+                "source": "Google Scholar via Scrapingdog"
+
+            })
+
+        return {
+
+            "success": True,
+
+            "query": query,
+
+            "total_received": len(raw_papers),
+
+            "total": len(papers),
+
+            "papers": papers,
+
+            "related_searches": data.get("related_searches", []),
+
+            "pagination": data.get("pagination", {})
+
+        }
+
+    except requests.RequestException as error:
+
+        return {
+
+            "success": False,
+
+            "error": "Could not connect to Google Scholar API",
+
+            "details": str(error)
+
+        }
+
+    except ValueError:
+
+        return {
+
+            "success": False,
+
+            "error": "Invalid JSON response received from Google Scholar API"
+
+        }
+
+    except Exception as error:
+
+        return {
+
+            "success": False,
+
+            "error": "Google Scholar processing failed",
+
+            "details": str(error)
+
         }
