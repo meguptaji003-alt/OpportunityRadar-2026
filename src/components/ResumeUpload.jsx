@@ -9,7 +9,9 @@ import {
   Loader2,
 } from "lucide-react";
 
-const API_URL = "http://127.0.0.1:8001";
+// Local development fallback; production URL comes from Vercel env
+const API_URL =
+  import.meta.env.VITE_RESUME_API_URL || "http://127.0.0.1:8001";
 
 const STORAGE_KEY = "uploadedResume";
 
@@ -106,7 +108,6 @@ function ResumeUpload() {
         file_type: data.file_type,
       };
 
-      // Save uploaded resume details
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify(resumeData)

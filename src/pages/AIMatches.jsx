@@ -5,6 +5,9 @@ import {
   CheckCircle2, ArrowUpRight, RefreshCw
 } from "lucide-react";
 
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
 const aliases = {
   "web development": [
     "web development", "front end", "frontend",
@@ -132,7 +135,7 @@ export default function AIMatches() {
       const query = buildQuery(savedProfile);
 
       const response = await fetch(
-        `http://127.0.0.1:8000/api/opportunities/search?query=${encodeURIComponent(query)}`
+        `${API_URL}/api/opportunities/search?query=${encodeURIComponent(query)}`
       );
 
       if (!response.ok) throw new Error("Search server error");

@@ -12,6 +12,9 @@ import {
   Loader2,
 } from "lucide-react";
 
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
 function Explore() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -59,9 +62,9 @@ function Explore() {
 
     try {
       const response = await fetch(
-        `http://127.0.0.1:8000/api/opportunities/search?query=${encodeURIComponent(
-          query
-        )}`
+        `${API_URL}/api/opportunities/search?query=${encodeURIComponent(
+  query
+)}`
       );
 
       if (!response.ok) {
